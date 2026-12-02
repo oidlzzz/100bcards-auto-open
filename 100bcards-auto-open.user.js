@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         100bcards 自动开包助手
+// @name         1000亿分之一（1 in 100 Billion）自动开包助手
 // @namespace    local.100bcards.auto-open
-// @version      1.0.0
-// @description  自动开包、逐张翻卡，支持数量限制、稀有卡停止和随时暂停。
+// @version      1.0.1
+// @description  为《1000亿分之一》（1 in 100 Billion，100bcards.com）自动开包、逐张翻卡，支持数量限制、稀有卡停止和随时暂停。
 // @match        https://100bcards.com/*
 // @match        https://www.100bcards.com/*
 // @run-at       document-idle

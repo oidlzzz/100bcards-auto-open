@@ -1,6 +1,6 @@
-# 100bcards 自动开包助手
+# 1000亿分之一（1 in 100 Billion）自动开包助手
 
-适用于 [100bcards.com](https://100bcards.com/) 的 Tampermonkey（篡改猴）脚本。页面右下角提供控制面板，支持自动开包、逐张翻卡和随时停止。
+适用于游戏 **1000亿分之一（1 in 100 Billion）**（[100bcards.com](https://100bcards.com/)）的 Tampermonkey（篡改猴）脚本。页面右下角提供控制面板，支持自动开包、逐张翻卡和随时停止。
 
 ## 功能
 
