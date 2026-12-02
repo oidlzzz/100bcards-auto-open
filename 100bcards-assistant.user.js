@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1000亿分之一（1 in 100 Billion）自动领包开包助手
 // @namespace    local.100bcards.assistant
-// @version      2.1.0
+// @version      2.1.1
 // @description  为1000亿分之一（1 in 100 Billion，100bcards.com）自动领包开包、收藏全部卡片并生成可分享卡的分享码，支持全图鉴批处理和分享码导出。
 // @match        https://100bcards.com/*
 // @match        https://www.100bcards.com/*
@@ -50,18 +50,19 @@
         <details><summary>领取哪些免费礼包</summary>
           <label class="check"><input id="base" type="checkbox" checked>基础礼包（5 分钟，每次 5 包）</label>
           <label class="check"><input id="shelf" type="checkbox" checked>货架（每 15 分钟刷新）</label>
-          <label class="check"><input id="gold" type="checkbox" checked>已解锁的等级礼包</label>
+          <label class="check"><input id="gold" type="checkbox" checked>商场已解锁的等级礼包</label>
+          <label class="check"><input id="chest" type="checkbox" checked>主页升级宝箱（领取全部）</label>
         </details>
         <div class="buttons"><button id="start">开始</button><button id="stop" disabled>停止</button></div>
         <div id="status" role="status" aria-live="polite">就绪：领包后自动返回开包</div>
-        <div id="stats">已开 0 包 · 已看 0 张 · 已领 0 次</div><div id="cardStats">已收藏 0 张 · 已生成 0 份分享码</div><div id="last"></div><div id="timers"></div>
+        <div id="stats">已开 0 包 · 已看 0 张 · 已领 0 次</div><div id="upgradeStats">升级宝箱已领 0 个</div><div id="cardStats">已收藏 0 张 · 已生成 0 份分享码</div><div id="last"></div><div id="timers"></div>
         <button id="exportShares" disabled style="margin-top:8px;width:100%">导出分享码</button>
         <small>数量填 0 可持续领包、开包。保持标签页在前台。<br>Alt+P 开始／停止；Esc 停止。请停用旧版两个脚本。</small>
       </div>
     </section>`;
   document.body.append(host);
-  const fields = ['mode', 'limit', 'delay', 'rarity', 'wait', 'level', 'base', 'shelf', 'gold', 'favorite', 'share'];
-  const ui = Object.fromEntries([...fields, 'fold', 'body', 'start', 'stop', 'status', 'stats', 'cardStats', 'exportShares', 'last', 'timers'].map(id => [id, root.getElementById(id)]));
+  const fields = ['mode', 'limit', 'delay', 'rarity', 'wait', 'level', 'base', 'shelf', 'gold', 'chest', 'favorite', 'share'];
+  const ui = Object.fromEntries([...fields, 'fold', 'body', 'start', 'stop', 'status', 'stats', 'upgradeStats', 'cardStats', 'exportShares', 'last', 'timers'].map(id => [id, root.getElementById(id)]));
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
     if (saved) {
@@ -69,7 +70,7 @@
       if (Number.isInteger(saved.limit) && saved.limit >= 0 && saved.limit <= 999999) ui.limit.value = saved.limit;
       if (Number.isInteger(saved.delay) && saved.delay >= 600 && saved.delay <= 10000) ui.delay.value = saved.delay;
       if (['none', 'SR', 'SSR', 'UR'].includes(saved.rarity)) ui.rarity.value = saved.rarity;
-      for (const key of ['wait', 'level', 'base', 'shelf', 'gold', 'favorite', 'share']) if (typeof saved[key] === 'boolean') ui[key].checked = saved[key];
+      for (const key of ['wait', 'level', 'base', 'shelf', 'gold', 'chest', 'favorite', 'share']) if (typeof saved[key] === 'boolean') ui[key].checked = saved[key];
     }
   } catch { /* 设置不可保存时仍可运行。 */ }
 
@@ -93,8 +94,17 @@
   }
   const hasStock = () => !$('stage').classList.contains('no-packs');
   const marketUnlocked = () => visible($('marketButton')) && !$('marketButton').disabled;
+  const marketSelected = state => state.base || state.shelf || state.gold;
+  const chestBusy = () => document.body.classList.contains('chest-collecting') || $('levelChest')?.getAttribute('aria-busy') === 'true';
+  function chestCount() {
+    const badge = $('chestBadge');
+    if (!badge || badge.hidden) return 0;
+    const n = Number(badge.textContent.replace(/[^0-9]/g, ''));
+    return Number.isSafeInteger(n) && n > 0 ? n : 0;
+  }
   function renderStats(state) {
     setText(ui.stats, `已开 ${state.packs} 包 · 已看 ${state.cards} 张 · 已领 ${state.claims} 次`);
+    setText(ui.upgradeStats, `升级宝箱已领 ${state.chests} 个`);
     setText(ui.cardStats, `已收藏 ${state.favorites} 张 · 已生成 ${state.shared} 份分享码${state.skipped ? ` · 不支持 ${state.skipped} 张` : ''}`);
   }
   function updateExport() {
@@ -152,7 +162,7 @@
     const limit = Number(ui.limit.value), delay = Number(ui.delay.value), mode = ui.mode.value;
     if (!ui.limit.value.trim() || !Number.isInteger(limit) || limit < 0 || limit > 999999) return status('开包数量须为 0～999999 的整数');
     if (!ui.delay.value.trim() || !Number.isInteger(delay) || delay < 600 || delay > 10000) return status('间隔须为 600～10000 毫秒的整数');
-    if (['both', 'claim'].includes(mode) && !ui.base.checked && !ui.shelf.checked && !ui.gold.checked) return status('请至少选择一种免费礼包');
+    if (['both', 'claim'].includes(mode) && !ui.base.checked && !ui.shelf.checked && !ui.gold.checked && !ui.chest.checked) return status('请至少选择一种免费礼包或升级宝箱');
     if (mode === 'cards' && !ui.favorite.checked && !ui.share.checked) return status('请勾选自动收藏或生成分享码');
     const required = ['pouch', 'stage', 'personCard', 'cardStage', 'againButton', 'againDots', 'homeCount', 'marketButton', 'homeButton', 'marketView', 'marketGrid', 'marketFree'];
     if (!required.every(id => $(id)) || drawCount() === null) return status('请等待游戏加载完成后重试');
@@ -162,14 +172,14 @@
     const cta = $('againButton').closest('.cta-row');
     if (screen === 'result' && (!cta || cta.hidden || mode === 'claim' || mode === 'cards')) return status('请先返回主页或图鉴，当前结果页不能启动此模式');
     if (screen === 'binder' && !ui.favorite.checked && !ui.share.checked) return status('请先返回主页或市场');
-    if (mode === 'claim' && screen === 'home' && !marketUnlocked()) return status('市场尚未解锁，请先开包升级到 2 级');
+    if (mode === 'claim' && screen === 'home' && !marketUnlocked() && (ui.base.checked || ui.shelf.checked || ui.gold.checked) && !(ui.chest.checked && chestCount())) return status('市场尚未解锁，请先开包升级到 2 级');
     if (mode === 'claim' && ($('pouch').getAttribute('aria-busy') === 'true' || document.body.classList.contains('chest-collecting'))) return status('请等待当前动画完成后再领包');
     if ($('dialog')?.open) return status('请先手动处理网站弹窗');
-    const settings = { mode, limit, delay, rarity: ui.rarity.value, wait: ui.wait.checked, level: ui.level.checked, base: ui.base.checked, shelf: ui.shelf.checked, gold: ui.gold.checked, favorite: ui.favorite.checked, share: ui.share.checked };
+    const settings = { mode, limit, delay, rarity: ui.rarity.value, wait: ui.wait.checked, level: ui.level.checked, base: ui.base.checked, shelf: ui.shelf.checked, gold: ui.gold.checked, chest: ui.chest.checked, favorite: ui.favorite.checked, share: ui.share.checked };
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* 设置保存失败不影响运行。 */ }
     const now = Date.now();
     const task = mode === 'claim' || (mode === 'both' && screen !== 'result' && $('pouch').getAttribute('aria-busy') !== 'true' && (screen === 'market' || marketUnlocked())) ? 'claim' : 'open';
-    run = { ...settings, task, baseline: drawCount(), packs: 0, cards: 0, claims: 0, favorites: 0, shared: 0, skipped: 0, cardSeen: new Set(), cardJob: null, initialCardsDone: false, cardsDirty: false, finishing: null, marker: null, signature: '', lastProgress: now, actionAt: 0, nextMarketAt: 0, openRequested: false, navigation: null, cycleClaims: 0, stockBeforeClaim: hasStock(), verifyHome: mode === 'both', failures: 0, timer: null };
+    run = { ...settings, task, baseline: drawCount(), packs: 0, cards: 0, claims: 0, chests: 0, chestFailures: 0, chestProgress: '', chestProgressAt: now, homeSettleUntil: 0, expHead: null, expTail: null, expCount: 0, expProgressAt: now, upgradeHomeCheckAt: now, upgradeCycleChecked: false, previousScreen: null, favorites: 0, shared: 0, skipped: 0, cardSeen: new Set(), cardJob: null, initialCardsDone: false, cardsDirty: false, finishing: null, marker: null, signature: '', lastProgress: now, actionAt: 0, nextMarketAt: 0, openRequested: false, navigation: null, cycleClaims: 0, stockBeforeClaim: hasStock(), verifyHome: mode === 'both', failures: 0, timer: null };
     setText(ui.last, ''); setText(ui.timers, ''); renderStats(run); setRunning(true);
     run.timer = setInterval(tick, 200);
     if (mode === 'cards') beginCards(run, screen, 'stop');
@@ -320,6 +330,51 @@
     $('againButton').click(); state.actionAt = now + state.delay;
     status('正在处理最后一包的收藏与分享码');
   }
+  function handleUpgradeRewards(state, screen, now, openingBusy) {
+    const button = $('levelChest'), badge = $('chestBadge');
+    if (chestBusy()) {
+      const progress = [badge?.hidden, badge?.textContent, button?.getAttribute('aria-busy'), document.body.classList.contains('chest-collecting')].join('|');
+      if (progress !== state.chestProgress) { state.chestProgress = progress; state.chestProgressAt = now; state.lastProgress = now; }
+      if (now - state.chestProgressAt > 60000) { stop('升级宝箱动画超过 60 秒没有进展，已停止；请检查网站'); return true; }
+      if (state.navigation) state.navigation.deadline = now + 5000;
+      status('升级宝箱已入库，等待整批卡包动画完成');
+      return true;
+    }
+    if (state.chestProgress) { state.chestProgress = ''; state.lastProgress = now; }
+    if (!state.chest || !button || state.mode === 'cards' || state.task === 'cards' || state.finishing || (state.mode !== 'claim' && state.limit && state.packs >= state.limit)) return false;
+    const count = chestCount();
+    if (screen === 'market') {
+      if ((count || (state.mode === 'claim' && (!marketSelected(state) || now >= state.upgradeHomeCheckAt))) && now >= state.actionAt) {
+        navigate(state, 'homeButton', 'home'); return true;
+      }
+      return false;
+    }
+    if (screen !== 'home' || openingBusy || $('stage').classList.contains('swapping') || state.openRequested) return false;
+    const exp = [...document.querySelectorAll('.exp-tag')];
+    if (exp.length) {
+      if (state.expHead !== exp[0] || state.expTail !== exp.at(-1) || state.expCount !== exp.length) {
+        state.expHead = exp[0]; state.expTail = exp.at(-1); state.expCount = exp.length; state.expProgressAt = now; state.lastProgress = now;
+      }
+      if (now - state.expProgressAt > 60000) { stop('升级经验动画超过 60 秒没有进展，已停止'); return true; }
+      state.homeSettleUntil = now + 1200;
+      status('等待升级经验结算，再领取全部升级宝箱');
+      return true;
+    }
+    state.expHead = state.expTail = null; state.expCount = 0;
+    if (now < state.homeSettleUntil) { status('等待升级奖励结算'); return true; }
+    if (!count) { state.upgradeHomeCheckAt = now + 60000; return false; }
+    if (now < state.actionAt) { status('准备继续领取升级宝箱'); return true; }
+    if (!visible(button) || button.disabled) { stop('升级宝箱入口尚未就绪，请手动检查'); return true; }
+    state.actionAt = now + state.delay;
+    button.click();
+    if (chestBusy() || chestCount() < count) {
+      state.chests += count; state.claims++; state.chestFailures = 0; state.chestProgress = ''; state.chestProgressAt = now; state.lastProgress = now;
+      renderStats(state); setText(ui.last, `刚领取：升级宝箱 ×${count}`);
+      status(chestBusy() ? '已领取整批升级宝箱，等待卡包全部落地' : '升级宝箱已全部领取');
+    } else if (++state.chestFailures >= 3) stop('升级宝箱连续 3 次未响应，已停止；请检查网站');
+    else status('等待网站确认升级宝箱领取');
+    return true;
+  }
   function beginClaims(state) {
     state.task = 'claim'; state.stockBeforeClaim = hasStock(); state.cycleClaims = 0;
     state.verifyHome = false; state.failures = 0; state.lastProgress = Date.now();
@@ -330,11 +385,17 @@
     if (state.base) selectors.push('#baseOffer button[data-base]');
     if (state.shelf) selectors.push('#marketGrid button[data-claim]');
     if (state.gold) selectors.push('#marketFree button[data-free]');
-    return [...document.querySelectorAll(selectors.join(','))].filter(button => visible(button) && !button.disabled && !button.closest('.taken,.locked,.claiming') && !button.closest('[aria-busy="true"]'));
+    return selectors.length ? [...document.querySelectorAll(selectors.join(','))].filter(button => visible(button) && !button.disabled && !button.closest('.taken,.locked,.claiming') && !button.closest('[aria-busy="true"]')) : [];
   }
   function tickClaim(state, screen, now) {
     if (screen === 'home') {
       if ($('pouch').getAttribute('aria-busy') === 'true' || document.body.classList.contains('chest-collecting')) { status('等待当前动画完成后领包'); return; }
+      if (!marketSelected(state)) {
+        state.lastProgress = now;
+        if (state.mode === 'both' && hasStock()) { state.task = 'open'; status('升级宝箱已领取，继续开启已有卡包'); return; }
+        if (!state.wait) return stop(`升级宝箱已领完，共领取 ${state.chests} 个`);
+        status('升级宝箱已领完，等待新升级奖励'); return;
+      }
       if (!marketUnlocked()) {
         if (state.mode === 'both' && hasStock()) { state.task = 'open'; state.nextMarketAt = 0; status('先开包升级，市场将在 2 级解锁'); return; }
         return stop('市场尚未解锁，请先完成新手开包升级');
@@ -348,6 +409,9 @@
     const candidates = claimCandidates(state);
     if (!candidates.length) {
       if ($('marketView').querySelector('.offer.claiming:not(.taken):not(.locked)')) { status('等待领取动画'); return; }
+      if (state.mode === 'claim' && state.chest && !state.upgradeCycleChecked) {
+        state.upgradeCycleChecked = true; navigate(state, 'homeButton', 'home'); return;
+      }
       if (state.mode === 'both' && (state.cycleClaims || state.stockBeforeClaim || state.verifyHome)) {
         state.task = 'open'; state.verifyHome = false; state.nextMarketAt = now + 60000;
         state.lastProgress = now; navigate(state, 'homeButton', 'home'); return;
@@ -363,7 +427,7 @@
     state.actionAt = now + state.delay;
     button.click();
     if (button.isConnected && button.disabled && (!shelf || grid.dataset.slot === slot)) {
-      state.claims++; state.cycleClaims++; state.failures = 0; state.lastProgress = now;
+      state.claims++; state.cycleClaims++; state.failures = 0; state.lastProgress = now; state.upgradeCycleChecked = false;
       renderStats(state); setText(ui.last, `刚领取：${label.slice(0, 70)}`); status('正在领取商场免费卡包');
     } else if (!button.isConnected) {
       state.lastProgress = now; status('货架已刷新，正在重新检查');
@@ -387,9 +451,10 @@
     if (busy || $('stage').classList.contains('swapping') || document.body.classList.contains('chest-collecting')) { status('等待开包动画'); return; }
     if (state.limit && state.packs >= state.limit) return stop(`已完成 ${state.packs} 包`);
     if (state.openRequested) { status('等待网站开包响应'); return; }
-    if (state.mode === 'both' && marketUnlocked() && (!hasStock() || now >= state.nextMarketAt)) {
+    if (state.mode === 'both' && marketSelected(state) && marketUnlocked() && (!hasStock() || now >= state.nextMarketAt)) {
       beginClaims(state); return;
     }
+    if (state.mode === 'both' && !marketSelected(state) && !hasStock() && state.chest) { state.task = 'claim'; return; }
     if (!hasStock()) return stop(state.mode === 'both' ? '库存已用完，市场尚未解锁' : '卡包库存已耗尽');
     if (now >= state.actionAt && visible($('pouch')) && !$('pouch').disabled) {
       state.openRequested = true; $('pouch').click(); state.actionAt = now + state.delay;
@@ -401,12 +466,16 @@
     if (!state) return;
     try {
       const now = Date.now();
-      if (document.hidden) { state.lastProgress = now; if (state.navigation) state.navigation.deadline = now + 5000; status('标签页在后台，返回前台后继续'); return; }
+      if (document.hidden) { state.lastProgress = now; state.chestProgressAt = now; state.expProgressAt = now; if (state.navigation) state.navigation.deadline = now + 5000; status('标签页在后台，返回前台后继续'); return; }
       if (oldVersionPresent()) return stop('检测到旧版脚本，请停用旧版并刷新后重试');
       const count = drawCount();
       if (count === null || count < state.baseline) return stop('游戏计数发生变化，请刷新页面后重试');
       state.packs = count - state.baseline;
       const screen = document.body.dataset.screen, card = $('personCard'), cardStage = $('cardStage');
+      if (screen !== state.previousScreen) {
+        state.previousScreen = screen;
+        if (screen === 'home') { state.homeSettleUntil = now + 600; state.expProgressAt = now; }
+      }
       const cta = $('againButton')?.closest('.cta-row'), stage = $('stage');
       if (!card || !cardStage || !cta || !stage || !$('pouch') || !$('marketGrid') || !$('marketFree')) return stop('游戏页面结构已变化，已停止');
       const busy = $('pouch').getAttribute('aria-busy') === 'true';
@@ -433,9 +502,11 @@
       if (!['home', 'result', 'market', 'binder'].includes(screen)) return stop('已离开自动流程，已停止');
       if (state.navigation) {
         if (screen === state.navigation.expected) { state.navigation = null; state.lastProgress = now; }
+        else if (chestBusy()) { handleUpgradeRewards(state, screen, now, busy); return; }
         else if (now > state.navigation.deadline) return stop('页面切换未完成，已停止；请手动检查网站');
         else { status('等待页面切换'); return; }
       }
+      if (handleUpgradeRewards(state, screen, now, busy)) return;
       if (state.task === 'cards') { tickCards(state, screen, now); return; }
       if (state.finishing && ['home', 'market', 'binder'].includes(screen) && now < state.actionAt) { status('等待最后一包完成，随后补齐分享码'); return; }
       if ((state.favorite || state.share) && (!state.initialCardsDone || state.cardsDirty || state.finishing) && ['home', 'market', 'binder'].includes(screen) && !busy && !document.body.classList.contains('chest-collecting') && now >= state.actionAt) {
@@ -473,7 +544,7 @@
     if (event.altKey && !event.ctrlKey && !event.metaKey && !event.repeat && event.code === 'KeyP') { event.preventDefault(); run ? stop() : start(); }
   });
   document.addEventListener('click', event => {
-    if (run && event.isTrusted && !event.composedPath().includes(host) && event.target instanceof Element && event.target.closest('#pouch,#againButton,#tray,.home-entries,#marketView button[data-base],#marketView button[data-free],#marketGrid button[data-claim],#binderList button,#binderPager button,#allTab,#favoritesTab,#tierFilter button,#shareButton')) stop('检测到手动操作，自动流程已停止');
+    if (run && event.isTrusted && !event.composedPath().includes(host) && event.target instanceof Element && event.target.closest('#pouch,#againButton,#levelChest,#tray,.home-entries,#marketView button[data-base],#marketView button[data-free],#marketGrid button[data-claim],#binderList button,#binderPager button,#allTab,#favoritesTab,#tierFilter button,#shareButton')) stop('检测到手动操作，自动流程已停止');
   }, true);
   window.addEventListener('pagehide', () => stop('页面已关闭或刷新'));
 })();
